@@ -11,6 +11,9 @@ services:
       - ./postgres-keycloak-data:/var/lib/postgresql/data
     ports:
       - "5433:5432"
+    networks:
+      - bionicpro_network
+
   keycloak:
     image: quay.io/keycloak/keycloak:21.1
     environment:
@@ -20,6 +23,8 @@ services:
       KC_DB_URL: jdbc:postgresql://keycloak_db:5432/keycloak_db
       KC_DB_USERNAME: keycloak_user
       KC_DB_PASSWORD: keycloak_password
+      KC_HOSTNAME_STRICT: "false"
+      KC_HOSTNAME_STRICT_HTTPS: "false"
     command: 
       - start-dev
       - --import-realm
@@ -29,6 +34,9 @@ services:
       - "8080:8080"
     depends_on:
       - keycloak_db
+    networks:
+      - bionicpro_network
+
   frontend:
     build:
       context: ./frontend
@@ -40,3 +48,54 @@ services:
       REACT_APP_KEYCLOAK_URL: http://localhost:8080
       REACT_APP_KEYCLOAK_REALM: reports-realm
       REACT_APP_KEYCLOAK_CLIENT_ID: reports-frontend
+    networks:
+      - bionicpro_network
+    
+  api-db:
+    image: postgres:16.0
+    volumes:
+      - ./mock-db/api-init.sql:/docker-entrypoint-initdb.d/db.sql
+      - ./postgres-api-data:/var/lib/postgresql/data
+    ports:
+      - "5432:5432"
+    environment:
+      POSTGRES_USER: apidb
+      POSTGRES_PASSWORD: apidb
+      POSTGRES_DB: apidb
+    logging:
+      options:
+        max-size: 10m
+        max-file: "3"
+    healthcheck:
+      test:
+        - CMD
+        - pg_isready
+        - -U
+        - apidb
+      interval: 10s
+      retries: 5
+      start_period: 5s
+    restart: always
+    networks:
+      - bionicpro_network
+
+  api:
+    build:
+      context: ./api
+      dockerfile: Dockerfile
+    ports:
+      - "8000:80"
+    depends_on:
+      api-db:
+        condition: service_healthy
+    environment:
+      API_DB_CS: "Server=api-db;Port=5432;Database=apidb;User Id=apidb;Password=apidb;"
+      API_KEYCLOAK_URL: http://localhost:8080
+      API_KEYCLOAK_REALM: reports-realm
+      API_KEYCLOAK_CLIENT_ID: reports-api
+      API_KEYCLOAK_SECRET: oNwoLQdvJAvRcL89SydqCWCe5ry1jMgq
+    networks:
+      - bionicpro_network
+
+networks:
+  bionicpro_network:
